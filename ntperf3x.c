@@ -19,6 +19,7 @@
 #define ID_RUN 110
 #define ID_PERCPU 111
 #define ID_TASKLIST 112
+#define IDI_TASKMAN 1
 #define WINDOW_CLASS "NTPerf3xWindow"
 #define BAD (-1)
 #include "backend.h"
@@ -612,7 +613,8 @@ static void runApp(void)
     wc.style = CS_HREDRAW|CS_VREDRAW;
     wc.lpfnWndProc = windowProc;
     wc.hInstance = instance;
-    wc.hIcon = LoadIconA(NULL,IDI_APPLICATION);
+    wc.hIcon = LoadIconA(instance,MAKEINTRESOURCEA(IDI_TASKMAN));
+    if (!wc.hIcon) wc.hIcon = LoadIconA(NULL,IDI_APPLICATION);
     wc.hCursor = LoadCursorA(NULL,IDC_ARROW);
     wc.lpszClassName = WINDOW_CLASS;
     if (!RegisterClassA(&wc)) ExitProcess(2);

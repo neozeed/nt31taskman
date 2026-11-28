@@ -8,6 +8,13 @@ all: taskman.exe
 
 OBJS= NTPERF3X.obj nt3x.obj
 
+# link32 takes resources as an object from cvtres; the PINT 3.5 link takes the .res
+!IF "$(CPU)" == "ARM"
+RES= taskman.res
+!ELSE
+RES= taskman.rbj
+!ENDIF
+
 NTPERF3X.obj: NTPERF3X.C backend.h process.h numbers.h counters.h process-ui.inc apps-ui.inc run-ui.inc tasklist-ui.inc
     $(cc) $(cflags) $(cvars) $(cdebug) -DNTPERF_USE_CRT NTPERF3X.C
 
@@ -20,8 +27,14 @@ TEST_COU.obj: TEST_COU.C
 TEST_PRO.obj: TEST_PRO.C
     $(cc) $(cflags) $(cvars) TEST_PRO.c
 
-taskman.exe: $(OBJS)
-    $(link) $(ldebug) $(guiflags) -out:taskman.exe $(OBJS) $(guilibs) advapi32.lib
+taskman.res: taskman.rc taskman.ico
+    $(rc) -r taskman.rc
+
+taskman.rbj: taskman.res
+    $(cvtres) -$(CPU) taskman.res -o taskman.rbj
+
+taskman.exe: $(OBJS) $(RES)
+    $(link) $(ldebug) $(guiflags) -out:taskman.exe $(OBJS) $(RES) $(guilibs) advapi32.lib
 
 testc.exe: TEST_COU.obj
     $(link) $(conflags) -out:testc.exe TEST_COU.obj $(conlibs)
@@ -31,5 +44,7 @@ testp.exe: TEST_PRO.obj
 
 clean:
     -del *.obj
+    -del taskman.res
+    -del taskman.rbj
     -del taskman.exe
     -del testc.exe

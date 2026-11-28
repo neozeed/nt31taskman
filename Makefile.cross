@@ -3,6 +3,7 @@ COMMON = -Os -std=c89 -pedantic -Wall -Wextra -Werror -fno-builtin -fno-stack-pr
 HEADERS = backend.h counters.h numbers.h process.h process-ui.inc apps-ui.inc run-ui.inc tasklist-ui.inc native-query.inc
 ifeq ($(TARGET),win64)
 CC = x86_64-w64-mingw32-gcc
+RC = x86_64-w64-mingw32-windres
 OUTPUT = NTPERF64.EXE
 BACKEND = win64.c
 CFLAGS = $(COMMON)
@@ -11,6 +12,7 @@ LIBS = -luser32 -lgdi32 -lkernel32 -ladvapi32 -lpsapi
 HEADERS += process-win64.h
 else ifeq ($(TARGET),nt3x)
 CC = i686-w64-mingw32-gcc
+RC = i686-w64-mingw32-windres
 OUTPUT = NTPERF3X.EXE
 BACKEND = nt3x.c
 CFLAGS = $(COMMON) -march=i386 -mno-sse -mno-sse2
@@ -20,9 +22,12 @@ HEADERS += process-nt3x.h
 else
 $(error TARGET must be nt3x or win64)
 endif
+RESOBJ = taskman-$(TARGET).o
 all: $(OUTPUT)
-$(OUTPUT): ntperf3x.c $(BACKEND) $(HEADERS)
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ ntperf3x.c $(BACKEND) $(LIBS)
+$(RESOBJ): taskman.rc taskman.ico
+	$(RC) -O coff -o $@ taskman.rc
+$(OUTPUT): ntperf3x.c $(BACKEND) $(HEADERS) $(RESOBJ)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ ntperf3x.c $(BACKEND) $(RESOBJ) $(LIBS)
 clean:
-	rm -f NTPERF3X.EXE NTPERF64.EXE
+	rm -f NTPERF3X.EXE NTPERF64.EXE taskman-nt3x.o taskman-win64.o
 .PHONY: all clean
