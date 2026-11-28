@@ -8,11 +8,12 @@ all: taskman.exe
 
 OBJS= NTPERF3X.obj nt3x.obj
 
-# link32 takes resources as an object from cvtres; the PINT 3.5 link takes the .res
-!IF "$(CPU)" == "ARM"
-RES= taskman.res
-!ELSE
+# NT 3.1's link32 takes resources as an object from cvtres; the link of later SDKs
+# (NT 3.5, NT 4.0, PINT 3.5) takes the .res, and their cvtres macro is a REM
+!IF "$(cvtres)" == "cvtres"
 RES= taskman.rbj
+!ELSE
+RES= taskman.res
 !ENDIF
 
 NTPERF3X.obj: NTPERF3X.C backend.h process.h numbers.h counters.h process-ui.inc apps-ui.inc run-ui.inc tasklist-ui.inc
