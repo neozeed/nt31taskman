@@ -19,6 +19,7 @@
 #define ID_RUN 110
 #define ID_PERCPU 111
 #define ID_TASKLIST 112
+#define IDI_TASKMAN 1
 #define WINDOW_CLASS "NTPerf3xWindow"
 #define BAD (-1)
 #include "backend.h"
@@ -267,6 +268,10 @@ static const char *cpuFormat(DWORD type)
     case 601: case 603: case 604: case 620: return "PowerPC %lu";
     case 2200: return "IA64";
     case 8664: return "x64";
+    /* PROCESSOR_ARM_CORTEX_*: the part number of the MIDR (PINT 3.5) */
+    case 0xC07: return "ARM Cortex-A7";
+    case 0xD03: return "ARM Cortex-A53";
+    case 0xD08: return "ARM Cortex-A72";
     }
     if (type >= 21000 && type < 22000) return "Alpha %lu";
     return "Unknown %lu";
@@ -608,7 +613,8 @@ static void runApp(void)
     wc.style = CS_HREDRAW|CS_VREDRAW;
     wc.lpfnWndProc = windowProc;
     wc.hInstance = instance;
-    wc.hIcon = LoadIconA(NULL,IDI_APPLICATION);
+    wc.hIcon = LoadIconA(instance,MAKEINTRESOURCEA(IDI_TASKMAN));
+    if (!wc.hIcon) wc.hIcon = LoadIconA(NULL,IDI_APPLICATION);
     wc.hCursor = LoadCursorA(NULL,IDC_ARROW);
     wc.lpszClassName = WINDOW_CLASS;
     if (!RegisterClassA(&wc)) ExitProcess(2);

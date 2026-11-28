@@ -50,10 +50,11 @@ make -f Makefile.cross TARGET=nt3x
 make -f Makefile.cross TARGET=win64
 ```
 
-The equivalent direct Win64 command is:
+The equivalent direct Win64 commands are:
 
 ```sh
-x86_64-w64-mingw32-gcc -Os -std=c89 -pedantic -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -nostdlib -Wl,--entry,WinMainCRTStartup -Wl,--subsystem,windows:6.1 -Wl,--major-os-version,6,--minor-os-version,1 -Wl,--dynamicbase,--nxcompat -Wl,--no-insert-timestamp -o NTPERF64.EXE ntperf3x.c win64.c -luser32 -lgdi32 -lkernel32 -ladvapi32 -lpsapi
+x86_64-w64-mingw32-windres -O coff -o taskman-win64.o taskman.rc
+x86_64-w64-mingw32-gcc -Os -std=c89 -pedantic -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -nostdlib -Wl,--entry,WinMainCRTStartup -Wl,--subsystem,windows:6.1 -Wl,--major-os-version,6,--minor-os-version,1 -Wl,--dynamicbase,--nxcompat -Wl,--no-insert-timestamp -o NTPERF64.EXE ntperf3x.c win64.c taskman-win64.o -luser32 -lgdi32 -lkernel32 -ladvapi32 -lpsapi
 ```
 
 **Compile and link the selected backend as well as ntperf3x.c.** Select `nt3x.c` for the x86 build or `win64.c` for the x64 build. Do not link both. The original Microsoft build files have also been updated to include `nt3x.obj`, but that toolchain was not available for validation.
@@ -234,6 +235,16 @@ NTPERF3X.EXE
 The GNU build uses its own entry point and links without the C runtime. The source is C89 and builds with strict warnings enabled.
 
 An alternative `build-ms.cmd` is included for an **x86 NT 3.1 SDK / contemporary Microsoft compiler environment**. That route uses the compiler's normal runtime startup and remains untested. A modern Microsoft runtime should not be assumed to support NT 3.x.
+
+### PINT 3.5 (Windows NT 3.5 on the Raspberry Pi)
+
+PINT 3.5 runs it as its Task List. The Makefile builds it with nmake and the PINT 3.5 SDK in Docker ([tenox7/pint35sdk](https://hub.docker.com/r/tenox7/pint35sdk); its page tells how to set it up once):
+
+```sh
+docker run --rm -v msvc-arm32:/opt/msvc -v "$PWD":/src tenox7/pint35sdk nmake NODEBUG=1
+```
+
+Output: `taskman.exe`, for ARM. The releases have it as `taskman-pint35-arm.exe`.
 
 ### Optional tests
 
