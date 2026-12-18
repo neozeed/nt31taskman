@@ -1,16 +1,34 @@
-/* Included by ntperf3x.c: classic owner-drawn listbox, no COMCTL32. */
+/* Included by ntperf3x.c: classic owner-drawn listbox and tab strip, no COMCTL32. */
 #define ID_TAB 200
+#define TAB_CLASS "NTPerfTabs"
+#define TAB_TOP 8
+#define TAB_OFFSET 2
+#define TAB_CORNER 2
+#define TAB_PAD_X 6
+#define TAB_PAD_Y 3
 #define ID_ENDPROCESS 203
 #define ID_LIST 204
 #define ID_PRIORITY 205
 #define ID_COLUMN 210
 #define ID_SHOWCOLUMN 230
 #define TABS 3
+
+#ifndef BF_LEFT
+#define BF_LEFT 0x0001
+#define BF_TOP 0x0002
+#define BF_RIGHT 0x0004
+#define BF_BOTTOM 0x0008
+#define BF_DIAGONAL 0x0010
+#define BF_RECT (BF_LEFT | BF_TOP | BF_RIGHT | BF_BOTTOM)
+#define BF_DIAGONAL_ENDBOTTOMRIGHT (BF_DIAGONAL | BF_BOTTOM | BF_RIGHT)
+#define BF_DIAGONAL_ENDTOPRIGHT (BF_DIAGONAL | BF_TOP | BF_RIGHT)
+#endif
+
 enum { TAB_APPS, TAB_PROCESSES, TAB_PERFORMANCE };
 enum { COL_NAME, COL_PID, COL_CPU, COL_TIME, COL_MEM, COL_MEMDELTA, COL_PEAK, COL_FAULTS,
        COL_FAULTDELTA, COL_VM, COL_COMMIT, COL_PAGED, COL_NONPAGED, COL_PRIORITY,
        COL_HANDLES, COL_THREADS, COLUMNS };
-static HWND processList, endButton, tabs[TABS], headers[COLUMNS];
+static HWND processList, endButton, tabBar, headers[COLUMNS];
 static HMENU processMenu;
 static const char *tabNames[TABS]={"Applications","Processes","Performance"};
 static const char *columnNames[COLUMNS]={
@@ -20,6 +38,8 @@ static const char *columnNames[COLUMNS]={
 static int columnWidths[COLUMNS]={170,48,42,78,78,70,78,74,60,78,78,70,62,78,58,55};
 static int columnShown[COLUMNS]={1,1,1,1,1,0,0,0,0,1,0,0,0,0,0,1};
 static const char *priorityNames[6]={"Idle","Normal","High","Realtime","Below Normal","Above Normal"};
+static RECT tabRects[TABS];
+static int tabHeight, tabBorderTop;
 static int activeTab=TAB_PROCESSES, sortColumn=COL_NAME, sortDescending=0, processBusy=0;
 static int rowHeight=18;
 typedef struct {
@@ -281,6 +301,7 @@ static void layoutProcessControls(void)
     int i,x,w,right;
     if (!processList) return;
     GetClientRect(mainWindow,&r);
+    if (tabBar) MoveWindow(tabBar,0,0,r.right,tabBorderTop+2,TRUE);
     right=r.right-14-GetSystemMetrics(SM_CXVSCROLL);
     w=right-12;
     for (i=1;i<COLUMNS;++i) if (columnShown[i]) w-=columnWidths[i];
@@ -290,23 +311,22 @@ static void layoutProcessControls(void)
         w=columnShown[i] && x<right ? columnWidths[i] : 0;
         if (x+w>right) w=right-x;
         ShowWindow(headers[i],activeTab==TAB_PROCESSES && w>0 ? SW_SHOW : SW_HIDE);
-        if (w>0) MoveWindow(headers[i],x,42,w,22,TRUE);
+        if (w>0) MoveWindow(headers[i],x,contentTop,w,22,TRUE);
         if (columnShown[i]) x+=columnWidths[i];
     }
-    MoveWindow(processList,12,64,r.right-24,r.bottom-132,TRUE);
+    MoveWindow(processList,12,contentTop+22,r.right-24,r.bottom-contentTop-90,TRUE);
     MoveWindow(endButton,r.right-125,r.bottom-58,113,25,TRUE);
 }
 static void setTab(int tab)
 {
-    int i;
     activeTab=tab;
     ShowWindow(processList,tab==TAB_PROCESSES?SW_SHOW:SW_HIDE);
     ShowWindow(endButton,tab==TAB_PROCESSES?SW_SHOW:SW_HIDE);
     layoutProcessControls();
     showAppControls(tab==TAB_APPS);
     InvalidateRect(mainWindow,NULL,FALSE);
-    for (i=0;i<TABS;++i) InvalidateRect(tabs[i],NULL,TRUE);
-    SetFocus(tab==TAB_APPS ? appList : tab==TAB_PROCESSES ? processList : tabs[tab]);
+    if (tabBar) InvalidateRect(tabBar,NULL,FALSE);
+    SetFocus(tab==TAB_APPS ? appList : tab==TAB_PROCESSES ? processList : tabBar);
 }
 static void drawProcessItem(const DRAWITEMSTRUCT *d)
 {
@@ -335,23 +355,258 @@ static void drawProcessItem(const DRAWITEMSTRUCT *d)
     if(d->itemState&ODS_FOCUS) { focus=d->rcItem; DrawFocusRect(d->hDC,&focus); }
     SelectObject(d->hDC,old);
 }
-static void drawTab(const DRAWITEMSTRUCT *d)
+/* Classic comctl32 tab geometry and painting without COMCTL32. The tab strip
+ * fills the top of the client, its selected tab merges into the page border. */
+static void measureTabs(void)
+{
+    HDC dc;
+    HFONT old;
+    TEXTMETRICA tm;
+    SIZE size;
+    int i,x,w,minWidth;
+    dc=GetDC(mainWindow);
+    old=(HFONT)SelectObject(dc,uiFont);
+    GetTextMetricsA(dc,&tm);
+    tabHeight=tm.tmHeight+2+TAB_PAD_Y;
+    tabBorderTop=TAB_TOP+TAB_OFFSET+tabHeight;
+    contentTop=tabBorderTop+8;
+    minWidth=tm.tmAveCharWidth*6+TAB_PAD_X*2;
+    if (minWidth<54) minWidth=54;
+    x=TAB_OFFSET;
+    for (i=0;i<TABS;++i) {
+        GetTextExtentPointA(dc,tabNames[i],lstrlenA(tabNames[i]),&size);
+        w=size.cx+TAB_PAD_X*2;
+        if (w<minWidth) w=minWidth;
+        SetRect(&tabRects[i],x,TAB_TOP+TAB_OFFSET,x+w,TAB_TOP+TAB_OFFSET+tabHeight);
+        x+=w;
+    }
+    SelectObject(dc,old);
+    ReleaseDC(mainWindow,dc);
+}
+static void fillColor(HDC dc, const RECT *r, COLORREF color)
+{
+    HBRUSH brush;
+    brush=CreateSolidBrush(color);
+    FillRect(dc,r,brush);
+    DeleteObject(brush);
+}
+static void tabLine(HDC dc, int x1, int y1, int x2, int y2, COLORREF color)
+{
+    HPEN pen,old;
+    pen=CreatePen(PS_SOLID,1,color);
+    old=(HPEN)SelectObject(dc,pen);
+    MoveToEx(dc,x1,y1,NULL);
+    LineTo(dc,x2,y2);
+    SelectObject(dc,old);
+    DeleteObject(pen);
+}
+/* EDGE_RAISED | BF_SOFT, drawn by hand because NT 3.1 has no DrawEdge. */
+static void drawRaisedEdge(HDC dc, const RECT *rc, UINT flags)
+{
+    RECT fill;
+    COLORREF outerLT,innerLT,outerRB,innerRB;
+    innerLT=outerLT=GetSysColor(COLOR_BTNHIGHLIGHT);
+    innerRB=outerRB=GetSysColor(COLOR_BTNSHADOW);
+    if (flags & BF_TOP) {
+        fill=*rc; fill.bottom=fill.top+1; fillColor(dc,&fill,outerLT);
+    }
+    if (flags & BF_LEFT) {
+        fill=*rc; fill.right=fill.left+1; fillColor(dc,&fill,outerLT);
+    }
+    if (flags & BF_BOTTOM) {
+        fill=*rc; fill.top=fill.bottom-1; fillColor(dc,&fill,outerRB);
+    }
+    if (flags & BF_RIGHT) {
+        fill=*rc; fill.left=fill.right-1; fillColor(dc,&fill,outerRB);
+    }
+    if (flags & BF_TOP) {
+        SetRect(&fill,rc->left,rc->top+1,rc->right,rc->top+2);
+        fillColor(dc,&fill,innerLT);
+    }
+    if (flags & BF_LEFT) {
+        SetRect(&fill,rc->left+1,rc->top,rc->left+2,rc->bottom);
+        fillColor(dc,&fill,innerLT);
+    }
+    if (flags & BF_BOTTOM) {
+        SetRect(&fill,rc->left,rc->bottom-2,rc->right,rc->bottom-1);
+        fillColor(dc,&fill,innerRB);
+    }
+    if (flags & BF_RIGHT) {
+        SetRect(&fill,rc->right-2,rc->top,rc->right-1,rc->bottom);
+        fillColor(dc,&fill,innerRB);
+    }
+}
+/* The two rounded tab-corner diagonals of DrawEdge(EDGE_RAISED|BF_SOFT). */
+static void drawDiagEdge(HDC dc, const RECT *rc, UINT flags)
+{
+    int l,t,r,b,width,height,diam,spx,spy,epx,epy;
+    COLORREF inner,outer;
+    l=rc->left; t=rc->top; r=rc->right; b=rc->bottom;
+    width=r-l; height=b-t;
+    diam=width>height?height:width;
+    if (flags & BF_BOTTOM) {
+        inner=GetSysColor(COLOR_BTNSHADOW);
+        outer=inner;
+        epx=l-1; spx=epx+diam;
+        epy=t-1; spy=epy+diam;
+    } else {
+        inner=GetSysColor(COLOR_BTNHIGHLIGHT);
+        outer=inner;
+        spx=l; epx=spx+diam;
+        spy=b-1; epy=spy-diam;
+    }
+    tabLine(dc,spx,spy,epx,epy,outer);
+    if (flags & BF_BOTTOM) tabLine(dc,spx-1,spy,epx,epy+1,inner);
+    else tabLine(dc,spx+1,spy,epx,epy+1,inner);
+}
+static void tabCorners(HDC dc, RECT r, COLORREF face)
+{
+    RECT r1;
+    r1.left=r.right-TAB_CORNER; r1.top=r.top;
+    r1.right=r.right; r1.bottom=r1.top+TAB_CORNER+1;
+    fillColor(dc,&r1,face);
+    r1.top++;
+    drawDiagEdge(dc,&r1,BF_DIAGONAL_ENDBOTTOMRIGHT);
+    r1.left=r.left; r1.top=r.top;
+    r1.right=r1.left+TAB_CORNER; r1.bottom=r1.top+TAB_CORNER+1;
+    fillColor(dc,&r1,face);
+    r1.top++;
+    drawDiagEdge(dc,&r1,BF_DIAGONAL_ENDTOPRIGHT);
+}
+static void drawTabLabel(HDC dc, const RECT *interior, const char *label, int selected)
+{
+    SIZE size;
+    int x,y,offset;
+    GetTextExtentPointA(dc,label,lstrlenA(label),&size);
+    x=interior->left+((interior->right-interior->left)-size.cx)/2;
+    offset=((interior->bottom-interior->top)-size.cy)/2;
+    if (selected) offset-=TAB_PAD_Y/2;
+    else offset+=TAB_PAD_Y/2;
+    if (offset<0) offset=0;
+    y=interior->top+offset;
+    TextOutA(dc,x,y,label,lstrlenA(label));
+}
+static void drawOneTab(HDC dc, int tab, int selected)
+{
+    RECT r,fillRect,interior,erase,focus;
+    COLORREF face;
+    face=GetSysColor(COLOR_BTNFACE);
+    r=tabRects[tab];
+    if (selected) {
+        InflateRect(&r,TAB_OFFSET,0);
+        r.top-=TAB_OFFSET;
+        r.bottom-=1;
+    }
+    fillRect=r;
+    r.bottom+=2;
+    fillRect.bottom+=3;
+    fillColor(dc,&fillRect,face);
+    drawRaisedEdge(dc,&r,BF_LEFT|BF_TOP|BF_RIGHT);
+    tabCorners(dc,r,face);
+    if (selected) {
+        interior=tabRects[tab];
+        InflateRect(&interior,TAB_OFFSET,0);
+        interior.top-=TAB_OFFSET;
+        interior.bottom-=1;
+        interior.bottom+=3;
+    } else {
+        interior=tabRects[tab];
+        interior.bottom-=2;
+        InflateRect(&interior,-2,0);
+    }
+    erase=interior;
+    InflateRect(&erase,-2,-2);
+    fillColor(dc,&erase,face);
+    if (GetFocus()==tabBar && tab==activeTab) {
+        focus=interior;
+        InflateRect(&focus,-3,-3);
+        DrawFocusRect(dc,&focus);
+    }
+    SetBkMode(dc,TRANSPARENT);
+    SetTextColor(dc,GetSysColor(COLOR_BTNTEXT));
+    drawTabLabel(dc,&interior,tabNames[tab],selected);
+}
+static void paintTabs(HDC dc, int width)
+{
+    RECT area,page;
+    HFONT old;
+    int i;
+    old=(HFONT)SelectObject(dc,uiFont);
+    SetRect(&area,0,0,width,tabBorderTop+2);
+    fillColor(dc,&area,GetSysColor(COLOR_BTNFACE));
+    for (i=0;i<TABS;++i) if (i!=activeTab) drawOneTab(dc,i,0);
+    GetClientRect(GetParent(tabBar),&page);
+    page.top=tabBorderTop;
+    drawRaisedEdge(dc,&page,BF_RECT);
+    if (activeTab>=0 && activeTab<TABS) drawOneTab(dc,activeTab,1);
+    SelectObject(dc,old);
+}
+static int tabAt(int x, int y)
 {
     RECT r;
-    HBRUSH brush;
-    HFONT old;
+    POINT pt;
+    int i;
+    pt.x=x; pt.y=y;
+    if (activeTab>=0 && activeTab<TABS) {
+        r=tabRects[activeTab];
+        InflateRect(&r,TAB_OFFSET,0);
+        r.top-=TAB_OFFSET;
+        if (PtInRect(&r,pt)) return activeTab;
+    }
+    for (i=0;i<TABS;++i) if (PtInRect(&tabRects[i],pt)) return i;
+    return -1;
+}
+static LRESULT CALLBACK tabProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp)
+{
+    PAINTSTRUCT ps;
+    RECT area;
+    HDC dc,back;
+    HBITMAP bitmap,oldBitmap;
+    POINT pt;
     int tab;
-    tab=(int)d->CtlID-ID_TAB;
-    if (tab<0 || tab>=TABS) return;
-    r=d->rcItem;
-    brush=CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
-    FillRect(d->hDC,&r,brush); DeleteObject(brush);
-    FrameRect(d->hDC,&r,(HBRUSH)GetStockObject(tab==activeTab?WHITE_BRUSH:GRAY_BRUSH));
-    old=(HFONT)SelectObject(d->hDC,uiFont);
-    SetBkMode(d->hDC,TRANSPARENT); SetTextColor(d->hDC,GetSysColor(COLOR_BTNTEXT));
-    DrawTextA(d->hDC,tabNames[tab],-1,&r,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
-    if(d->itemState&ODS_FOCUS) { InflateRect(&r,-3,-3); DrawFocusRect(d->hDC,&r); }
-    SelectObject(d->hDC,old);
+    switch (message) {
+    case WM_ERASEBKGND: return 1;
+    case WM_GETDLGCODE: return DLGC_WANTARROWS;
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS:
+        InvalidateRect(hwnd,NULL,FALSE);
+        return 0;
+    case WM_LBUTTONDOWN:
+        SetFocus(hwnd);
+        pt.x=(short)LOWORD(lp); pt.y=(short)HIWORD(lp);
+        tab=tabAt(pt.x,pt.y);
+        if (tab>=0)
+            SendMessageA(GetParent(hwnd),WM_COMMAND,MAKEWPARAM(ID_TAB+tab,BN_CLICKED),(LPARAM)hwnd);
+        return 0;
+    case WM_KEYDOWN:
+        tab=activeTab;
+        if (wp==VK_LEFT) tab=(tab+TABS-1)%TABS;
+        else if (wp==VK_RIGHT) tab=(tab+1)%TABS;
+        else if (wp==VK_HOME) tab=0;
+        else if (wp==VK_END) tab=TABS-1;
+        else break;
+        if (tab!=activeTab)
+            SendMessageA(GetParent(hwnd),WM_COMMAND,MAKEWPARAM(ID_TAB+tab,BN_CLICKED),(LPARAM)hwnd);
+        return 0;
+    case WM_PAINT:
+        dc=BeginPaint(hwnd,&ps);
+        GetClientRect(hwnd,&area);
+        if (area.right>0 && area.bottom>0) {
+            back=CreateCompatibleDC(dc);
+            bitmap=CreateCompatibleBitmap(dc,area.right,area.bottom);
+            if (back && bitmap) {
+                oldBitmap=(HBITMAP)SelectObject(back,bitmap);
+                paintTabs(back,area.right);
+                BitBlt(dc,0,0,area.right,area.bottom,back,0,0,SRCCOPY);
+                SelectObject(back,oldBitmap);
+            } else paintTabs(dc,area.right);
+            if (bitmap) DeleteObject(bitmap);
+            if (back) DeleteDC(back);
+        }
+        EndPaint(hwnd,&ps);
+        return 0;
+    }
+    return DefWindowProcA(hwnd,message,wp,lp);
 }
 static void sortByColumn(int column)
 {
@@ -460,8 +715,9 @@ static void createProcessControls(void)
     HDC dc;
     TEXTMETRICA tm;
     HFONT old;
-    for(i=0;i<TABS;++i) tabs[i]=CreateWindowA("BUTTON",tabNames[i],WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,
-        10+i*90,8,i==TAB_PERFORMANCE?100:90,26,mainWindow,(HMENU)(WPARAM)(ID_TAB+i),instance,NULL);
+    measureTabs();
+    tabBar=CreateWindowA(TAB_CLASS,"",WS_CHILD|WS_VISIBLE|WS_TABSTOP,0,0,1,1,
+        mainWindow,(HMENU)ID_TAB,instance,NULL);
     dc=GetDC(mainWindow); old=(HFONT)SelectObject(dc,uiFont);
     GetTextMetricsA(dc,&tm); rowHeight=tm.tmHeight+4;
     SelectObject(dc,old); ReleaseDC(mainWindow,dc);

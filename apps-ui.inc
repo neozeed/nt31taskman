@@ -189,7 +189,7 @@ static void layoutAppControls(void)
     RECT r;
     if (!appList) return;
     GetClientRect(mainWindow,&r);
-    MoveWindow(appList,12,42,r.right-24,r.bottom-110,TRUE);
+    MoveWindow(appList,12,contentTop,r.right-24,r.bottom-contentTop-68,TRUE);
     MoveWindow(endTaskButton,r.right-246,r.bottom-58,113,25,TRUE);
     MoveWindow(switchButton,r.right-125,r.bottom-58,113,25,TRUE);
 }
