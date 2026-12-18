@@ -192,7 +192,7 @@ The physical-memory panel shows **File Cache** (the system cache working set), o
 
 ## Under the bonnet
 
-NTPERF3X uses ordinary **USER32 controls and GDI drawing**. The tabs are owner-drawn buttons; the process table is an owner-drawn listbox. There is no dependency on later common controls.
+NTPERF3X uses ordinary **USER32 controls and GDI drawing**. The top tabs are a small owner-drawn tab strip styled after the classic comctl32 tab control; the process table is an owner-drawn listbox. There is no dependency on later common controls.
 
 The GNU build directly imports only:
 

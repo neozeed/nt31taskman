@@ -15,7 +15,7 @@ int backendInit(DWORD *version)
 const char *backendName(void) { return "NT 3.x"; }
 void backendReadMemory(SAMPLE *s, const SYSTEM_INFO *info)
 {
-    DWORD perf[78], cache[3];
+    DWORD perf[98], cache[3];
     ULONG returned;
     MEMORYSTATUS memory;
     clearBytes(perf, sizeof(perf));

@@ -40,6 +40,7 @@ static int nextSample, historyCount;
 static DWORD sampleSerial;
 static UINT interval = 1000;
 static int paused, topmost, showKernel, tasklistMode;
+static int contentTop;
 static DWORD version;
 
 static void clearBytes(void *p, DWORD n)
@@ -329,6 +330,13 @@ static void paintContents(HDC dc, int w, int h)
     SelectObject(dc,old);
 }
 
+static void drawPageBorder(HDC dc, int w, int h)
+{
+    RECT r;
+    SetRect(&r,0,tabBorderTop,w,h);
+    drawRaisedEdge(dc,&r,BF_RECT);
+}
+
 static void paintFrame(HDC dc, int w, int h)
 {
     char buffer[200], cpu[16], commit[24], limit[24];
@@ -336,9 +344,10 @@ static void paintFrame(HDC dc, int w, int h)
     RECT r;
     rect(dc,0,0,w,h,GetSysColor(COLOR_BTNFACE));
     if (activeTab==TAB_PERFORMANCE) {
-        SetViewportOrgEx(dc,0,34,NULL);
-        paintContents(dc,w,h-34);
+        SetViewportOrgEx(dc,0,tabBorderTop,NULL);
+        paintContents(dc,w,h-tabBorderTop);
         SetViewportOrgEx(dc,0,0,NULL);
+        drawPageBorder(dc,w,h);
         return;
     }
     old=(HFONT)SelectObject(dc,uiFont);
@@ -355,6 +364,7 @@ static void paintFrame(HDC dc, int w, int h)
     }
     SetRect(&r,7,h-21,w-7,h);
     DrawTextA(dc,buffer,-1,&r,DT_LEFT|DT_SINGLELINE|DT_VCENTER);
+    drawPageBorder(dc,w,h);
     SelectObject(dc,old);
 }
 
@@ -449,7 +459,6 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp
         return TRUE;
     case WM_DRAWITEM:
         if (((DRAWITEMSTRUCT *)lp)->CtlID==ID_LIST) drawProcessItem((DRAWITEMSTRUCT *)lp);
-        else drawTab((DRAWITEMSTRUCT *)lp);
         return TRUE;
     case WM_TIMER: if (!paused && !processBusy && IsWindowVisible(hwnd)) takeSample(); return 0;
     case WM_KEYDOWN:
@@ -612,9 +621,17 @@ static void runApp(void)
     wc.hCursor = LoadCursorA(NULL,IDC_ARROW);
     wc.lpszClassName = WINDOW_CLASS;
     if (!RegisterClassA(&wc)) ExitProcess(2);
+    clearBytes(&wc,sizeof(wc));
+    wc.style = CS_HREDRAW|CS_VREDRAW;
+    wc.lpfnWndProc = tabProc;
+    wc.hInstance = instance;
+    wc.hCursor = LoadCursorA(NULL,IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE+1);
+    wc.lpszClassName = TAB_CLASS;
+    if (!RegisterClassA(&wc)) ExitProcess(2);
     SetRect(&bounds,0,0,620,434);
     AdjustWindowRect(&bounds,WS_OVERLAPPEDWINDOW,TRUE);
-    mainWindow = CreateWindowA(wc.lpszClassName,APP_TITLE,
+    mainWindow = CreateWindowA(WINDOW_CLASS,APP_TITLE,
         WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,
         bounds.right-bounds.left,bounds.bottom-bounds.top,
         NULL,createMenu(),instance,NULL);
